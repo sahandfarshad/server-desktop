@@ -4,9 +4,12 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func localServer(st *Store) *Server {
@@ -27,6 +30,26 @@ func rdpAddr(st *Store, s *Server) string {
 	return h + ":" + strconv.Itoa(s.RDPPort)
 }
 
+// avoidPorts are well-known ports a random RDP port should never land on.
+var avoidPorts = map[int]bool{3389: true, 5900: true, 5901: true, 8000: true, 8008: true, 8080: true, 8081: true,
+	8443: true, 8888: true, 9000: true, 9090: true, 10000: true, 11211: true, 25565: true, 27017: true, 32400: true,
+	50000: true, 51820: true}
+
+// randomRDPPort picks a random high port (10000-59999) for Remote Desktop,
+// skipping well-known ports and the ports in skip. When checkLocal is true it
+// also has to be free on this machine. Never returns 3389.
+func randomRDPPort(checkLocal bool, skip ...int) int {
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	for i := 0; i < 500; i++ {
+		p := 10000 + r.Intn(50000)
+		if avoidPorts[p] || slices.Contains(skip, p) || (checkLocal && !rdpPortFree(p)) {
+			continue
+		}
+		return p
+	}
+	return 33890
+}
+
 func rdpPortFree(p int) bool {
 	l, err := net.Listen("tcp", ":"+strconv.Itoa(p))
 	if err != nil {
@@ -45,7 +68,7 @@ func localInstall(st *Store) {
 	fmt.Println()
 	if sv == nil {
 		sv = &Server{ID: randHex(10), Local: true, Host: "localhost", SSHPort: 22, SSHUser: "root", Status: "new",
-			Name: localName(), RDPPort: 3389, DeskUser: "desktop", Firefox: true}
+			Name: localName(), RDPPort: randomRDPPort(true, st.Cfg.Port), DeskUser: "desktop", Firefox: true}
 	} else {
 		fmt.Println(dim("  Already set up; press Enter to keep each value."))
 	}

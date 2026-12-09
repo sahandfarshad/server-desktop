@@ -232,7 +232,11 @@ func (p *Panel) saveServer(w http.ResponseWriter, r *http.Request) {
 		in.SSHPort = 22
 	}
 	if in.RDPPort == 0 {
-		in.RDPPort = 3389
+		// Empty field: keep the saved port, or pick a random high one (never 3389).
+		in.RDPPort = sv.RDPPort
+		if in.RDPPort == 0 {
+			in.RDPPort = randomRDPPort(in.Local, in.SSHPort, p.st.Cfg.Port)
+		}
 	}
 	sv.Name = orStr(strings.TrimSpace(in.Name), in.Host)
 	if sv.Host != in.Host || sv.SSHPort != in.SSHPort || in.ClearHostKey {

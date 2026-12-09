@@ -17,7 +17,7 @@ bash <(curl -fsSL https://github.com/sahandfarshad/server-desktop/releases/lates
 
 ## افزودن سرور
 
-در پنل («New server» یا «Install on this server» برای همین سرور): IP، پورت و رمز SSH، نام کاربری و رمز دسکتاپ، پورت Remote Desktop (پیش‌فرض 3389)، و اختیاری: نصب Firefox و دسترسی sudo.
+در پنل («New server» یا «Install on this server» برای همین سرور): IP، پورت و رمز SSH، نام کاربری و رمز دسکتاپ، پورت Remote Desktop (پیش‌فرض: یک پورت تصادفی بالا بین 10000 تا 59999 که در فرم قابل تغییر است؛ دیگر 3389 نیست)، و اختیاری: نصب Firefox و دسترسی sudo.
 بعد از نصب، از پنل فایل `.rdp` را دانلود کن یا آدرس `IP:پورت` را در Remote Desktop Connection ویندوز (mstsc)، Microsoft Remote Desktop / Windows App در مک و موبایل، یا Remmina در لینوکس بزن.
 
 چیزهایی که نصب می‌شود: IceWM (با تسک‌بار)، xrdp + xorgxrdp، ترمینال xterm، فایل‌منیجر PCManFM، فونت‌های فارسی (Vazirmatn و Noto) و در صورت انتخاب Firefox از مخزن رسمی Mozilla.
@@ -29,4 +29,4 @@ bash <(curl -fsSL https://github.com/sahandfarshad/server-desktop/releases/lates
 - رمزهای SSH و دسکتاپ روی سرور اصلی با AES-GCM رمزنگاری می‌شوند.
 - اثر کلید SSH هر سرور در اولین اتصال ذخیره و بعد بررسی می‌شود.
 - رمزها از طریق stdin به سرور مقصد می‌روند؛ روی آن فقط به شکل رمز کاربر لینوکس ذخیره می‌شوند.
-- ورود root از RDP بسته است؛ برای کاربر دسکتاپ یک رمز قوی بگذار و در صورت امکان پورت را از 3389 عوض کن.
+- ورود root از RDP بسته است؛ برای کاربر دسکتاپ یک رمز قوی بگذار. پورت RDP به‌طور پیش‌فرض تصادفی است (نه 3389) تا اسکنرهای خودکار کمتر پیدایش کنند.

@@ -18,7 +18,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.2.6"
+var version = "0.2.7"
 
 const (
 	repo    = "sahandfarshad/server-desktop"

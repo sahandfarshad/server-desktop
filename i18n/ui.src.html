@@ -84,7 +84,7 @@ input.ltr{direction:ltr;text-align:left}.g2{display:grid;grid-template-columns:2
     </div>
     <div class="g11"><div><label data-t="desk_user"></label><input name="DeskUser" class="ltr" value="desktop"></div>
       <div><label data-t="desk_pass"></label><input name="DeskPass" class="ltr" type="password" autocomplete="new-password"></div></div>
-    <label data-t="rdp_port"></label><input name="RDPPort" class="ltr" type="number" value="3389">
+    <label data-t="rdp_port"></label><input name="RDPPort" class="ltr" type="number" min="1" max="65535">
     <label class="ck"><input type="checkbox" name="Firefox" checked> <span data-t="firefox"></span></label>
     <label class="ck"><input type="checkbox" name="Sudo"> <span data-t="sudo"></span></label>
     <label class="ck" id="hkrow"><input type="checkbox" name="ClearHostKey"> <span data-t="clear_key"></span></label>
@@ -193,6 +193,11 @@ async function removeSrv(id){
   if (c === '1') { await run(id, 'uninstall'); return; }
   if (c === '2') { await api('delete', {ID:id}); delete open[id]; load(); }
 }
+// Random high Remote Desktop port for new servers (never 3389); editable in the form.
+function randRDPPort(){
+  const avoid = [3389,5900,5901,8000,8008,8080,8081,8443,8888,9000,9090,10000,11211,25565,27017,32400,50000,51820];
+  let p; do { p = 10000 + Math.floor(Math.random() * 50000); } while (avoid.includes(p)); return p;
+}
 function openForm(id, local){
   const f = $('#frm'); f.reset(); $('#ferr').textContent = '';
   const s = id ? servers.find(x => x.ID === id) : null;
@@ -203,13 +208,14 @@ function openForm(id, local){
   $('#fhint').textContent = s ? t('hint_edit') : (local ? t('hint_local') : t('hint_new'));
   f.ID.value = s ? s.ID : ''; f.Local.value = local ? '1' : '';
   if (s) { for (const k of ['Name','Host','SSHPort','SSHUser','DeskUser','RDPPort']) f[k].value = s[k]; f.Firefox.checked = s.Firefox; f.Sudo.checked = s.Sudo; }
+  else f.RDPPort.value = randRDPPort();
   dlg.showModal();
 }
 async function save(install){
   const f = $('#frm'), d = {};
   for (const k of ['ID','Name','Host','SSHUser','SSHPass','DeskUser','DeskPass']) d[k] = f[k].value.trim();
   d.Local = f.Local.value === '1';
-  d.SSHPort = parseInt(f.SSHPort.value) || 22; d.RDPPort = parseInt(f.RDPPort.value) || 3389; d.Firefox = f.Firefox.checked; d.Sudo = f.Sudo.checked; d.ClearHostKey = f.ClearHostKey.checked;
+  d.SSHPort = parseInt(f.SSHPort.value) || 22; d.RDPPort = parseInt(f.RDPPort.value) || 0; d.Firefox = f.Firefox.checked; d.Sudo = f.Sudo.checked; d.ClearHostKey = f.ClearHostKey.checked;
   try { const j = await api('servers', d); dlg.close(); await load(); if (install) run(j.id, 'install'); }
   catch (e) { $('#ferr').textContent = e.message; }
 }
