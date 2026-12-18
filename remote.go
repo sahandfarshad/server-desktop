@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	osexec "os/exec"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +26,7 @@ type Job struct {
 	echo   func(string) // also print each line (CLI install)
 	mu     sync.Mutex
 	Action string
+	Arg    string // e.g. the backup file for ff-restore
 	Lines  []string
 	Done   bool
 	OK     bool
@@ -64,8 +67,41 @@ func (r *Runner) Job(id string) *Job {
 	return r.jobs[id]
 }
 
-// Start runs action (install | status | restart | uninstall) on server id.
-func (r *Runner) Start(id, action string) error {
+// Actions remote.sh understands. Only install reinstalls the desktop; the
+// Firefox actions never touch it, and nothing runs on a server by itself
+// (updating the panel only replaces the panel binary).
+var actions = map[string]bool{"install": true, "status": true, "restart": true, "uninstall": true,
+	"ff-repair": true, "ff-backup": true, "ff-list": true, "ff-restore": true, "settings": true}
+
+// backupRe matches the backup file names remote.sh writes (firefox-USER-YYYYmmdd-HHMMSS[-tag].tar.gz).
+var backupRe = regexp.MustCompile(`^firefox-[a-z_][a-z0-9_-]{2,31}-[0-9]{8}-[0-9]{6}(-[a-z]+)?\.tar\.gz$`)
+
+// discChoices are the offered "end disconnected sessions after" values in hours.
+// 0 = never (default). Nothing short: a dropped connection must always come back
+// to the same desktop and the same Firefox.
+var discChoices = []int{0, 6, 12, 24, 48, 72}
+
+func validDisc(h int) bool { return slices.Contains(discChoices, h) }
+
+func validArg(action, arg string) error {
+	if !actions[action] {
+		return errors.New("unknown action")
+	}
+	if action == "ff-restore" {
+		if !backupRe.MatchString(arg) {
+			return errors.New("invalid backup name")
+		}
+	} else if arg != "" {
+		return errors.New("this action takes no argument")
+	}
+	return nil
+}
+
+// Start runs action on server id in the background (see actions).
+func (r *Runner) Start(id, action, arg string) error {
+	if err := validArg(action, arg); err != nil {
+		return err
+	}
 	sv := r.st.Server(id)
 	if sv == nil {
 		return errors.New("server not found")
@@ -75,7 +111,7 @@ func (r *Runner) Start(id, action string) error {
 		r.mu.Unlock()
 		return errors.New("another action is still running on this server")
 	}
-	j := &Job{Action: action}
+	j := &Job{Action: action, Arg: arg}
 	r.jobs[id] = j
 	r.mu.Unlock()
 	if action == "install" {
@@ -89,6 +125,12 @@ func (r *Runner) Start(id, action string) error {
 func (r *Runner) run(sv *Server, j *Job) {
 	j.add(fmt.Sprintf("▶ %s on %s (%s) — %s", j.Action, sv.Name, sv.Host, time.Now().Format("2006-01-02 15:04:05")))
 	err := r.exec(sv, j)
+	if j.Action == "ff-repair" && err == nil {
+		if s := r.st.Server(sv.ID); s != nil && !s.Firefox {
+			s.Firefox = true
+			_ = r.st.SaveServer(s)
+		}
+	}
 	if j.Action == "install" || j.Action == "uninstall" {
 		if s := r.st.Server(sv.ID); s != nil {
 			sv = s
@@ -115,12 +157,15 @@ func (r *Runner) run(sv *Server, j *Job) {
 }
 
 // RunSync runs action on server id in the foreground, printing the log.
-func (r *Runner) RunSync(id, action string, echo func(string)) error {
+func (r *Runner) RunSync(id, action, arg string, echo func(string)) error {
+	if err := validArg(action, arg); err != nil {
+		return err
+	}
 	sv := r.st.Server(id)
 	if sv == nil {
 		return errors.New("server not found")
 	}
-	j := &Job{Action: action, echo: echo}
+	j := &Job{Action: action, Arg: arg, echo: echo}
 	if action == "install" {
 		sv.Status, sv.LastError = "installing", ""
 		_ = r.st.SaveServer(sv)
@@ -132,14 +177,50 @@ func (r *Runner) RunSync(id, action string, echo func(string)) error {
 	return nil
 }
 
-func (r *Runner) script(sv *Server, action string) string {
+// Backup is one Firefox profile backup on a server.
+type Backup struct{ Name, Size, Date string }
+
+// Backups lists the Firefox profile backups of the desktop user (newest first).
+// It runs ff-list directly, without taking the server's job slot.
+func (r *Runner) Backups(id string) ([]Backup, error) {
+	sv := r.st.Server(id)
+	if sv == nil {
+		return nil, errors.New("server not found")
+	}
+	j := &Job{Action: "ff-list"}
+	err := r.exec(sv, j)
+	lines, _, _, _ := j.snapshot(0)
+	if err != nil {
+		// a script failure says "see the log above": show the script's last line instead
+		if n := len(lines); n > 0 && strings.Contains(err.Error(), "log above") {
+			return nil, errors.New(lines[n-1])
+		}
+		return nil, err
+	}
+	return parseBackups(lines), nil
+}
+
+func parseBackups(lines []string) []Backup {
+	out := []Backup{}
+	for _, l := range lines {
+		f := strings.Split(l, "|")
+		if len(f) == 4 && f[0] == "BACKUP" && backupRe.MatchString(f[1]) {
+			out = append(out, Backup{Name: f[1], Size: f[2], Date: f[3]})
+		}
+	}
+	return out
+}
+
+func (r *Runner) script(sv *Server, j *Job) string {
 	env := map[string]string{
-		"SD_ACTION":  action,
-		"SD_USER":    sv.DeskUser,
-		"SD_PASS":    r.st.Decrypt(sv.DeskPass),
-		"SD_PORT":    strconv.Itoa(sv.RDPPort),
-		"SD_FIREFOX": b01(sv.Firefox),
-		"SD_SUDO":    b01(sv.Sudo),
+		"SD_ACTION":     j.Action,
+		"SD_ARG":        j.Arg,
+		"SD_DISC_HOURS": strconv.Itoa(sv.DiscHours),
+		"SD_USER":       sv.DeskUser,
+		"SD_PASS":       r.st.Decrypt(sv.DeskPass),
+		"SD_PORT":       strconv.Itoa(sv.RDPPort),
+		"SD_FIREFOX":    b01(sv.Firefox),
+		"SD_SUDO":       b01(sv.Sudo),
 	}
 	var head strings.Builder
 	for k, v := range env {
@@ -151,7 +232,7 @@ func (r *Runner) script(sv *Server, action string) string {
 func (r *Runner) execLocal(sv *Server, j *Job) error {
 	j.add("Running on this server …")
 	c := osexec.Command("bash", "-s")
-	c.Stdin = strings.NewReader(r.script(sv, j.Action)) // secrets via stdin, never argv
+	c.Stdin = strings.NewReader(r.script(sv, j)) // secrets via stdin, never argv
 	pr := &lineWriter{fn: j.add}
 	c.Stdout, c.Stderr = pr, pr
 	err := c.Run()
@@ -214,7 +295,7 @@ func (r *Runner) exec(sv *Server, j *Job) error {
 	}
 	defer sess.Close()
 	// Secrets go through stdin, never the command line.
-	sess.Stdin = strings.NewReader(r.script(sv, j.Action))
+	sess.Stdin = strings.NewReader(r.script(sv, j))
 	pr := &lineWriter{fn: j.add}
 	sess.Stdout, sess.Stderr = pr, pr
 	cmd := "bash -s"

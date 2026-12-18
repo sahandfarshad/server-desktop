@@ -87,6 +87,8 @@ input.ltr{direction:ltr;text-align:left}.g2{display:grid;grid-template-columns:2
     <label data-t="rdp_port"></label><input name="RDPPort" class="ltr" type="number" min="1" max="65535">
     <label class="ck"><input type="checkbox" name="Firefox" checked> <span data-t="firefox"></span></label>
     <label class="ck"><input type="checkbox" name="Sudo"> <span data-t="sudo"></span></label>
+    <label data-t="disc"></label><select name="DiscHours"></select>
+    <p class="mut" data-t="disc_hint" style="margin:4px 0 0"></p>
     <label class="ck" id="hkrow"><input type="checkbox" name="ClearHostKey"> <span data-t="clear_key"></span></label>
     <p class="mut" id="fhint"></p>
     <div class="err" id="ferr"></div>
@@ -160,6 +162,7 @@ function render(){
         <button ${busy?'disabled':''} onclick="run('${s.ID}','status')">${esc(t('status'))}</button>
         <button ${busy?'disabled':''} onclick="run('${s.ID}','restart')">${esc(t('restart'))}</button>
         ${s.Status === 'installed' ? `<button ${busy?'disabled':''} onclick="run('${s.ID}','install')">${esc(t('reinstall'))}</button>` : ''}
+        ${s.Status === 'installed' ? `<button ${busy?'disabled':''} onclick="run('${s.ID}','ff-repair')">${esc(t('ff_repair'))}</button><button ${busy?'disabled':''} onclick="run('${s.ID}','ff-backup')">${esc(t('ff_backup'))}</button><button ${busy?'disabled':''} onclick="restoreFF('${s.ID}')">${esc(t('ff_restore'))}</button>` : ''}
         <button ${busy?'disabled':''} onclick="openForm('${s.ID}')">${esc(t('edit'))}</button>
         <button onclick="toggleLog('${s.ID}')">${esc(t('log'))}</button>
         <button class="danger" ${busy?'disabled':''} onclick="removeSrv('${s.ID}')">${esc(t('delete'))}</button>
@@ -181,15 +184,27 @@ async function poll(id){
     if (!j.done) o.wasRunning = true;
   } catch (e) {}
 }
-async function run(id, action){
+async function run(id, action, arg){
   const s = servers.find(x => x.ID === id);
   if (action === 'uninstall' && !confirm(t('c_uninstall', {name:s.Name, user:s.DeskUser}))) return;
   if (action === 'install' && s.Status === 'installed' && !confirm(t('c_reinstall'))) return;
-  try { await api('run', {ID:id, Action:action}); open[id] = {from:0, wasRunning:true}; await load(); } catch (e) { alert(e.message); }
+  if (action === 'ff-repair' && !confirm(t('c_ff_repair', {name:s.Name}))) return;
+  if (action === 'ff-backup' && !confirm(t('c_ff_backup', {user:s.DeskUser}))) return;
+  try { await api('run', {ID:id, Action:action, Arg:arg || ''}); open[id] = {from:0, wasRunning:true}; await load(); } catch (e) { alert(e.message); }
+}
+const digits = v => String(v || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+async function restoreFF(id){
+  const s = servers.find(x => x.ID === id);
+  let list; try { list = await api('backups?id=' + id); } catch (e) { alert(e.message); return; }
+  if (!list.length) { alert(t('ff_no_backups')); return; }
+  const lines = list.map((b, i) => `${i + 1} = ${b.Date}  (${b.Size})`).join('\n');
+  const n = parseInt(digits(prompt(t('ff_pick', {user:s.DeskUser, list:lines}), '')));
+  if (!(n >= 1 && n <= list.length)) return;
+  run(id, 'ff-restore', list[n - 1].Name);
 }
 async function removeSrv(id){
   const s = servers.find(x => x.ID === id);
-  const c = (prompt(t('c_remove', {name:s.Name}), '2') || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+  const c = digits(prompt(t('c_remove', {name:s.Name}), '2'));
   if (c === '1') { await run(id, 'uninstall'); return; }
   if (c === '2') { await api('delete', {ID:id}); delete open[id]; load(); }
 }
@@ -207,6 +222,9 @@ function openForm(id, local){
   $('#hkrow').hidden = !(s && s.HostKey && !local);
   $('#fhint').textContent = s ? t('hint_edit') : (local ? t('hint_local') : t('hint_new'));
   f.ID.value = s ? s.ID : ''; f.Local.value = local ? '1' : '';
+  // Off by default; only long limits, so a dropped connection always comes back to the same desktop.
+  f.DiscHours.innerHTML = [0, 6, 12, 24, 48, 72].map(h => `<option value="${h}">${esc(h ? t('disc_h', {n:h}) : t('disc_off'))}</option>`).join('');
+  f.DiscHours.value = String(s ? (s.DiscHours || 0) : 0);
   if (s) { for (const k of ['Name','Host','SSHPort','SSHUser','DeskUser','RDPPort']) f[k].value = s[k]; f.Firefox.checked = s.Firefox; f.Sudo.checked = s.Sudo; }
   else f.RDPPort.value = randRDPPort();
   dlg.showModal();
@@ -216,13 +234,14 @@ async function save(install){
   for (const k of ['ID','Name','Host','SSHUser','SSHPass','DeskUser','DeskPass']) d[k] = f[k].value.trim();
   d.Local = f.Local.value === '1';
   d.SSHPort = parseInt(f.SSHPort.value) || 22; d.RDPPort = parseInt(f.RDPPort.value) || 0; d.Firefox = f.Firefox.checked; d.Sudo = f.Sudo.checked; d.ClearHostKey = f.ClearHostKey.checked;
-  try { const j = await api('servers', d); dlg.close(); await load(); if (install) run(j.id, 'install'); }
+  d.DiscHours = parseInt(f.DiscHours.value) || 0;
+  try { const j = await api('servers', d); dlg.close(); await load(); if (install) run(j.id, 'install'); else if (j.discChanged) run(j.id, 'settings'); }
   catch (e) { $('#ferr').textContent = e.message; }
 }
 function addr(s){ const h = s.RDPHost || s.Host; return (h.includes(':') ? '['+h+']' : h) + ':' + s.RDPPort; }
 function rdp(id){
   const s = servers.find(x => x.ID === id);
-  const tx = ['full address:s:' + addr(s), 'username:s:' + s.DeskUser, 'screen mode id:i:2', 'session bpp:i:16',
+  const tx = ['full address:s:' + addr(s), 'username:s:' + s.DeskUser, 'screen mode id:i:2', 'session bpp:i:24',
     'connection type:i:2', 'disable wallpaper:i:1', 'allow font smoothing:i:0', 'allow desktop composition:i:0',
     'disable full window drag:i:1', 'disable menu anims:i:1', 'disable themes:i:1', 'bitmapcachepersistenable:i:1', 'compression:i:1',
     'audiomode:i:2', 'redirectclipboard:i:1', 'authentication level:i:0', 'prompt for credentials:i:0'].join('\r\n') + '\r\n';

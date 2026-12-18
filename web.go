@@ -63,6 +63,7 @@ func (p *Panel) Routes() http.Handler {
 	mux.HandleFunc(base+"api/delete", p.auth(p.deleteServer))
 	mux.HandleFunc(base+"api/run", p.auth(p.runAction))
 	mux.HandleFunc(base+"api/log", p.auth(p.logs))
+	mux.HandleFunc(base+"api/backups", p.auth(p.backups))
 	return secure(mux)
 }
 
@@ -142,8 +143,8 @@ func (p *Panel) login(w http.ResponseWriter, r *http.Request) {
 
 type serverView struct {
 	ID, Name, Host, RDPHost, SSHUser, DeskUser, HostKey, Status, LastError, Updated, Running string
-	SSHPort, RDPPort                                                                       int
-	Firefox, Sudo, Local                                                                   bool
+	SSHPort, RDPPort, DiscHours                                                              int
+	Firefox, Sudo, Local                                                                     bool
 }
 
 func (p *Panel) servers(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +161,7 @@ func (p *Panel) servers(w http.ResponseWriter, r *http.Request) {
 	for _, s := range list {
 		v := serverView{ID: s.ID, Name: s.Name, Host: s.Host, SSHPort: s.SSHPort, SSHUser: s.SSHUser, DeskUser: s.DeskUser,
 			RDPPort: s.RDPPort, Firefox: s.Firefox, Sudo: s.Sudo, HostKey: s.HostKey, Status: s.Status,
-			LastError: s.LastError, Updated: s.Updated, Local: s.Local, RDPHost: s.Host}
+			LastError: s.LastError, Updated: s.Updated, Local: s.Local, RDPHost: s.Host, DiscHours: s.DiscHours}
 		if s.Local {
 			v.RDPHost = orStr(p.st.Cfg.PublicHost, s.Host)
 		}
@@ -179,7 +180,7 @@ func (p *Panel) servers(w http.ResponseWriter, r *http.Request) {
 func (p *Panel) saveServer(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID, Name, Host, SSHUser, SSHPass, DeskUser, DeskPass string
-		SSHPort, RDPPort                                     int
+		SSHPort, RDPPort, DiscHours                          int
 		Firefox, Sudo, ClearHostKey, Local                   bool
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
@@ -224,6 +225,9 @@ func (p *Panel) saveServer(w http.ResponseWriter, r *http.Request) {
 	case in.RDPPort == in.SSHPort && in.RDPPort != 0:
 		errOut(w, 400, "RDP port must differ from the SSH port")
 		return
+	case !validDisc(in.DiscHours):
+		errOut(w, 400, "invalid disconnect timeout")
+		return
 	case !in.Local && in.SSHPass == "" && sv.SSHPass == "":
 		errOut(w, 400, "SSH password is required")
 		return
@@ -245,6 +249,8 @@ func (p *Panel) saveServer(w http.ResponseWriter, r *http.Request) {
 	sv.Host, sv.SSHPort, sv.SSHUser = in.Host, in.SSHPort, orStr(strings.TrimSpace(in.SSHUser), "root")
 	sv.DeskUser, sv.RDPPort, sv.Firefox, sv.Sudo = in.DeskUser, in.RDPPort, in.Firefox, in.Sudo
 	sv.Local = in.Local
+	discChanged := sv.DiscHours != in.DiscHours
+	sv.DiscHours = in.DiscHours
 	if in.SSHPass != "" && !in.Local {
 		sv.SSHPass = p.st.Encrypt(in.SSHPass)
 	}
@@ -255,7 +261,8 @@ func (p *Panel) saveServer(w http.ResponseWriter, r *http.Request) {
 		errOut(w, 500, err.Error())
 		return
 	}
-	jsonOut(w, 200, map[string]string{"id": sv.ID})
+	// The UI applies a changed timeout with the "settings" action (no reinstall).
+	jsonOut(w, 200, map[string]any{"id": sv.ID, "discChanged": discChanged && sv.Status == "installed"})
 }
 
 func (p *Panel) deleteServer(w http.ResponseWriter, r *http.Request) {
@@ -278,15 +285,13 @@ func (p *Panel) deleteServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Panel) runAction(w http.ResponseWriter, r *http.Request) {
-	var in struct{ ID, Action string }
+	var in struct{ ID, Action, Arg string }
 	json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
-	switch in.Action {
-	case "install", "status", "restart", "uninstall":
-	default:
-		errOut(w, 400, "unknown action")
+	if err := validArg(in.Action, in.Arg); err != nil || in.Action == "ff-list" {
+		errOut(w, 400, "unknown action or argument")
 		return
 	}
-	if err := p.run.Start(in.ID, in.Action); err != nil {
+	if err := p.run.Start(in.ID, in.Action, in.Arg); err != nil {
 		errOut(w, 409, err.Error())
 		return
 	}
@@ -302,6 +307,16 @@ func (p *Panel) logs(w http.ResponseWriter, r *http.Request) {
 	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
 	lines, next, done, ok := j.snapshot(from)
 	jsonOut(w, 200, map[string]any{"lines": lines, "next": next, "done": done, "ok": ok, "action": j.Action})
+}
+
+// backups lists the Firefox profile backups on a server (runs over SSH, ~seconds).
+func (p *Panel) backups(w http.ResponseWriter, r *http.Request) {
+	list, err := p.run.Backups(r.URL.Query().Get("id"))
+	if err != nil {
+		errOut(w, 502, err.Error())
+		return
+	}
+	jsonOut(w, 200, list)
 }
 
 func hasLocal(l []*Server) bool {

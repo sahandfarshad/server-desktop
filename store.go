@@ -36,22 +36,23 @@ type Config struct {
 func (c *Config) TLS() bool { return c.CertFile != "" && c.KeyFile != "" }
 
 type Server struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Host       string `json:"host"`
-	SSHPort    int    `json:"sshPort"`
-	SSHUser    string `json:"sshUser"`
-	SSHPass    string `json:"sshPass"` // encrypted
-	RDPPort    int    `json:"rdpPort"`
-	DeskUser   string `json:"deskUser"`
-	DeskPass   string `json:"deskPass"` // encrypted
-	Firefox    bool   `json:"firefox"`
-	Sudo       bool   `json:"sudo"`
-	Local      bool   `json:"local,omitempty"` // the panel's own server, run without SSH
-	HostKey    string `json:"hostKey,omitempty"` // SSH fingerprint pinned on first connect
-	Status     string `json:"status"`            // new | installing | installed | failed | removed
-	LastError  string `json:"lastError,omitempty"`
-	Updated    string `json:"updated,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Host      string `json:"host"`
+	SSHPort   int    `json:"sshPort"`
+	SSHUser   string `json:"sshUser"`
+	SSHPass   string `json:"sshPass"` // encrypted
+	RDPPort   int    `json:"rdpPort"`
+	DeskUser  string `json:"deskUser"`
+	DeskPass  string `json:"deskPass"` // encrypted
+	Firefox   bool   `json:"firefox"`
+	Sudo      bool   `json:"sudo"`
+	DiscHours int    `json:"discHours,omitempty"` // end disconnected sessions after N hours (0 = never)
+	Local     bool   `json:"local,omitempty"`     // the panel's own server, run without SSH
+	HostKey   string `json:"hostKey,omitempty"`   // SSH fingerprint pinned on first connect
+	Status    string `json:"status"`              // new | installing | installed | failed | removed
+	LastError string `json:"lastError,omitempty"`
+	Updated   string `json:"updated,omitempty"`
 }
 
 type Store struct {

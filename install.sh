@@ -69,11 +69,13 @@ systemctl enable server-desktop >/dev/null 2>&1
 systemctl restart server-desktop
 sleep 1
 systemctl is-active --quiet server-desktop || say "${red}The service did not start: journalctl -u server-desktop${rst}"
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -c "Status: active" >/dev/null; then
   ufw allow "$PORT/tcp" >/dev/null && say "Firewall (ufw): port $PORT opened."
 fi
 "$BIN" info
-if [ -n "$TTY" ] && ! grep -qs '"local": true' "$SD_DIR/servers.json"; then
+# Never offer a desktop (re)install on a server that already has one: updating the
+# panel must not touch the desktop or the user's Firefox profile.
+if [ -n "$TTY" ] && ! grep -qs '"local": true' "$SD_DIR/servers.json" && [ ! -f /etc/server-desktop.user ]; then
   ask "Install Remote Desktop (IceWM + xrdp) on this server too? (y/N)" "n"
   case "$REPLY" in y|Y|yes|YES) "$BIN" local-install <"$TTY" || true ;; esac
 fi

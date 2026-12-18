@@ -2,7 +2,10 @@ KEYS = ["lang","user","pass","login","wrong","add","local","logout","empty","add
 "edit_title","name_opt","name_ph","ip","ssh_port","ssh_user","ssh_pass","desk_user","desk_pass","rdp_port","firefox","sudo",
 "clear_key","save_install","save_only","cancel","hint_new","hint_local","hint_edit","st_new","st_installing","st_installed",
 "st_failed","st_removed","run_install","run_status","run_restart","run_uninstall","install","status","restart","reinstall",
-"edit","log","delete","dl_rdp","copy","copied","no_job","c_uninstall","c_reinstall","c_remove","this_server"]
+"edit","log","delete","dl_rdp","copy","copied","no_job","c_uninstall","c_reinstall","c_remove","this_server",
+# v0.2.8: Firefox care + disconnected sessions (languages without these fall back to English)
+"ff_repair","ff_backup","ff_restore","run_ff-repair","run_ff-backup","run_ff-restore","run_settings",
+"c_ff_repair","c_ff_backup","ff_no_backups","ff_pick","disc","disc_off","disc_h","disc_hint"]
 
 T = {}
 T["en"] = ["Language","Username","Password","Sign in","Wrong username or password","New server","Install on this server","Sign out",
@@ -200,3 +203,18 @@ T["ti"] = ["ቋንቋ","ስም ተጠቃሚ","መሕለፊ ቃል","እቶ","ስ
 "ዳግማይ ይእቶ ዶ? ሓድሽ ቅጥዒን መሕለፊ ቃልን ክትግበሩ እዮም።",
 "{name}\n1 = xrdp ን ተጠቃሚን ካብ ሰርቨር እውን ኣልዮ፣ ድሕሪኡ ካብ ዝርዝር ሰርዝ\n2 = ካብ ዝርዝር ጥራይ ሰርዝ",
 "እዚ ሰርቨር"]
+
+T["en"] += ["Repair Firefox","Back up Firefox","Restore Firefox","Repairing Firefox…","Backing up…","Restoring…","Applying…",
+"Repair Firefox on {name}?\n\nBlocks Ubuntu's snap Firefox, reinstalls Mozilla's Firefox, sets light defaults and clears stale profile locks. A safety backup of the profile is made first.\nIf Firefox is open in the desktop it is closed (tabs come back at the next start). Bookmarks, logins and cookies are kept; the desktop is not reinstalled.",
+"Back up the Firefox profile of {user}?\nFirefox must be closed in the desktop. The last 5 backups are kept on the server (root only).",
+"No Firefox backups yet. Use “Back up Firefox” first.",
+"Firefox backups of {user}, newest first. Type a number to restore it.\nFirefox must be closed; the current profile is moved aside, not deleted.\n\n{list}",
+"End disconnected sessions after","Never (default)","{n} hours",
+"Short internet drops never end the session: reconnecting resumes the same desktop and the same Firefox. Only a desktop with no connection for the whole time is ended, and Firefox is closed cleanly first."]
+T["fa"] += ["تعمیر Firefox","پشتیبان Firefox","بازگردانی Firefox","در حال تعمیر Firefox…","در حال پشتیبان‌گیری…","در حال بازگردانی…","در حال اعمال…",
+"Firefox روی {name} تعمیر شود؟\n\nFirefox اسنپ اوبونتو مسدود می‌شود، Firefox رسمی Mozilla دوباره نصب می‌شود، تنظیمات سبک اعمال و قفل‌های مانده‌ی پروفایل پاک می‌شوند. قبلش یک پشتیبان ایمنی از پروفایل گرفته می‌شود.\nاگر Firefox در دسکتاپ باز باشد بسته می‌شود (تب‌ها در اجرای بعدی برمی‌گردند). بوکمارک‌ها، رمزها و کوکی‌ها می‌مانند؛ دسکتاپ دوباره نصب نمی‌شود.",
+"از پروفایل Firefox کاربر {user} پشتیبان گرفته شود؟\nFirefox باید در دسکتاپ بسته باشد. ۵ پشتیبان آخر روی سرور نگه داشته می‌شود (فقط root).",
+"هنوز پشتیبانی از Firefox نیست. اول «پشتیبان Firefox» را بزن.",
+"پشتیبان‌های Firefox کاربر {user}، جدیدترین اول. شماره را برای بازگردانی بنویس.\nFirefox باید بسته باشد؛ پروفایل فعلی کنار گذاشته می‌شود، پاک نمی‌شود.\n\n{list}",
+"پایان جلسه‌های قطع‌شده بعد از","هرگز (پیش‌فرض)","{n} ساعت",
+"قطعی‌های کوتاه اینترنت هیچ‌وقت جلسه را نمی‌بندند: با اتصال دوباره همان دسکتاپ و همان Firefox برمی‌گردد. فقط دسکتاپی که در تمام این مدت هیچ اتصالی نداشته بسته می‌شود و Firefox قبلش درست بسته می‌شود."]

@@ -164,6 +164,10 @@ func drawMenu(st *Store) {
 		item("10", "Install Remote Desktop on this server")
 	} else {
 		item("10", "Remote Desktop on this server (reinstall / change)")
+		item("11", "Repair Firefox")
+		item("12", "Back up Firefox profile")
+		item("13", "Restore Firefox profile")
+		item("14", "End disconnected sessions after… "+dim("("+discLabel(localServer(st).DiscHours)+")"))
 	}
 	fmt.Println()
 	item("0", dim("Exit"))
@@ -252,7 +256,19 @@ func runMenu(dir string) {
 			saveAndRestart(st)
 			fmt.Println("  Admin: " + bold(siteURL(st)+np))
 		case "10":
+			if ls := localServer(st); ls != nil && ls.Status == "installed" &&
+				!yes("Reinstall the desktop? Settings and the desktop password are applied again (the Firefox profile is kept).") {
+				break
+			}
 			localInstall(st)
+		case "11":
+			menuRepairFirefox(st)
+		case "12":
+			menuBackupFirefox(st)
+		case "13":
+			menuRestoreFirefox(st)
+		case "14":
+			menuDisconnected(st)
 		case "7":
 			restartService()
 		case "8":

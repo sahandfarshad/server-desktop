@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -226,6 +227,12 @@ func splitPort(ln net.Listener, tlsCfg *tls.Config) (net.Listener, net.Listener)
 		for {
 			c, err := ln.Accept()
 			if err != nil {
+				// e.g. too many open files: wait and keep serving instead of exiting
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() || errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
+					time.Sleep(200 * time.Millisecond)
+					continue
+				}
 				close(tl.ch)
 				close(pl.ch)
 				return

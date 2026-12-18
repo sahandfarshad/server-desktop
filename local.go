@@ -3,6 +3,7 @@ package main
 // Desktop on the panel's own server: asked by the installer and menu item 10.
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
@@ -121,7 +122,7 @@ func localInstall(st *Store) {
 		return
 	}
 	fmt.Println()
-	err := NewRunner(st).RunSync(sv.ID, "install", func(l string) { fmt.Println("  " + dim("│") + " " + l) })
+	err := NewRunner(st).RunSync(sv.ID, "install", "", logLine)
 	fmt.Println()
 	if err != nil {
 		fmt.Println("  " + cRed + "Desktop install failed." + cReset + " Retry from the menu (sd) or the panel.")
@@ -132,4 +133,110 @@ func localInstall(st *Store) {
 	fmt.Println("    Username:  " + sv.DeskUser)
 	fmt.Println(dim("    Open the port in your provider's firewall if it has one."))
 	fmt.Println()
+}
+
+func logLine(l string) { fmt.Println("  " + dim("│") + " " + l) }
+
+// localAction runs a Firefox / settings action on this server from the menu.
+func localAction(st *Store, action, arg string) error {
+	sv := localServer(st)
+	if sv == nil || sv.Status != "installed" {
+		fmt.Println("  Remote Desktop is not installed on this server yet (menu 10).")
+		return errors.New("not installed")
+	}
+	fmt.Println()
+	err := NewRunner(st).RunSync(sv.ID, action, arg, logLine)
+	fmt.Println()
+	return err
+}
+
+func menuRepairFirefox(st *Store) {
+	fmt.Println("  Repair Firefox: blocks the Ubuntu snap Firefox, removes the snap if present,")
+	fmt.Println("  (re)installs Mozilla's Firefox, sets light defaults for small servers and")
+	fmt.Println("  clears stale profile locks. A safety backup of the profile is made first.")
+	fmt.Println("  " + cYel + "If Firefox is open in the desktop it is closed (tabs come back at the next start)." + cReset)
+	fmt.Println(dim("  The desktop itself and your bookmarks, logins and cookies are not touched."))
+	if !yes("Repair Firefox now?") {
+		return
+	}
+	if localAction(st, "ff-repair", "") == nil {
+		fmt.Println("  " + cGreen + "✔ Firefox repaired" + cReset)
+	}
+}
+
+func menuBackupFirefox(st *Store) {
+	fmt.Println(dim("  Firefox must be closed in the desktop. Saved to " + backupDir + " (root only, last 5 kept)."))
+	if localAction(st, "ff-backup", "") == nil {
+		fmt.Println("  " + cGreen + "✔ Backup done" + cReset)
+	}
+}
+
+const backupDir = "/var/backups/server-desktop"
+
+func menuRestoreFirefox(st *Store) {
+	sv := localServer(st)
+	if sv == nil || sv.Status != "installed" {
+		fmt.Println("  Remote Desktop is not installed on this server yet (menu 10).")
+		return
+	}
+	list, err := NewRunner(st).Backups(sv.ID)
+	if err != nil {
+		fmt.Println("  Could not list backups:", err)
+		return
+	}
+	if len(list) == 0 {
+		fmt.Println("  No Firefox backups yet (menu 12 makes one).")
+		return
+	}
+	fmt.Println("  " + bold("Firefox backups of "+sv.DeskUser) + dim("  (newest first, in "+backupDir+")"))
+	for i, b := range list {
+		fmt.Printf("   %s%2d%s  %s  %s  %s\n", cGold, i+1, cReset, b.Date, dim(b.Size), dim(b.Name))
+	}
+	n, err := strconv.Atoi(prompt("Restore which one? (Enter = cancel)", ""))
+	if err != nil || n < 1 || n > len(list) {
+		fmt.Println("  Nothing restored.")
+		return
+	}
+	fmt.Println(dim("  Firefox must be closed. The current profile is moved aside (kept next to it), not deleted."))
+	if !yes("Restore " + list[n-1].Date + "?") {
+		return
+	}
+	if localAction(st, "ff-restore", list[n-1].Name) == nil {
+		fmt.Println("  " + cGreen + "✔ Restored" + cReset)
+	}
+}
+
+func discLabel(h int) string {
+	if h == 0 {
+		return "never (default)"
+	}
+	return strconv.Itoa(h) + " h"
+}
+
+func menuDisconnected(st *Store) {
+	sv := localServer(st)
+	if sv == nil || sv.Status != "installed" {
+		fmt.Println("  Remote Desktop is not installed on this server yet (menu 10).")
+		return
+	}
+	fmt.Println("  End disconnected sessions — now: " + bold(discLabel(sv.DiscHours)))
+	fmt.Println(dim("  Off by default. When on, a desktop with NO connection for the chosen time is"))
+	fmt.Println(dim("  ended (Firefox is closed cleanly first). Short internet drops never end it:"))
+	fmt.Println(dim("  reconnecting before the time resumes the same desktop and the same Firefox."))
+	for i, h := range discChoices {
+		fmt.Printf("   %s%d%s  %s\n", cGold, i, cReset, discLabel(h))
+	}
+	n, err := strconv.Atoi(prompt("Choose", ""))
+	if err != nil || n < 0 || n >= len(discChoices) {
+		fmt.Println("  Nothing changed.")
+		return
+	}
+	sv.DiscHours = discChoices[n]
+	if err := st.SaveServer(sv); err != nil {
+		fmt.Println("  Save failed:", err)
+		return
+	}
+	if localAction(st, "settings", "") == nil {
+		fmt.Println("  " + cGreen + "✔ Saved: " + discLabel(sv.DiscHours) + cReset)
+	}
 }
